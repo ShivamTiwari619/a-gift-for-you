@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A gift for you</title>
+<meta name="description" content="A gift for you. Tap to open.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Poppins;font-weight:500;font-display:swap;src:url(https://cdn.jsdelivr.net/npm/@fontsource/poppins@5.2.7/files/poppins-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:Poppins;font-weight:700;font-display:swap;src:url(https://cdn.jsdelivr.net/npm/@fontsource/poppins@5.2.7/files/poppins-latin-700-normal.woff2) format("woff2")}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{color-scheme:dark;background:#6d0711;color:#fff;font:500 16px/1.5 Poppins,"Avenir Next",Avenir,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity 1.2s ease;touch-action:none;cursor:grab;outline:0}
+body.ready canvas{opacity:1}
+canvas.over{cursor:pointer}canvas.held{cursor:grabbing}
+button{font:inherit;color:#fff;background:none;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#act{position:fixed;left:50%;bottom:max(28px,4.5vh);transform:translateX(-50%);min-height:46px;padding:0 24px;border-radius:23px;background:rgba(60,2,8,.42);border:1px solid rgba(255,255,255,.38);font-size:15px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .5s ease,background .25s ease}
+#act:hover{background:rgba(60,2,8,.75)}
+#act.on{opacity:1;pointer-events:auto}
+#snd{position:fixed;right:16px;top:16px;width:46px;height:46px;display:grid;place-items:center;opacity:.8}
+#snd:hover{opacity:1}
+#snd svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#snd[aria-pressed=false] .wave{display:none}
+#snd[aria-pressed=true] .mute{display:none}
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;transition:opacity .6s ease;pointer-events:none}
+#load i{display:block;width:140px;height:2px;background:rgba(255,255,255,.2);overflow:hidden}
+#load b{display:block;height:100%;width:100%;background:#fff;transform:scaleX(.08);transform-origin:0 50%;transition:transform .4s ease}
+body.ready #load{opacity:0}
+#plain{display:none;position:fixed;inset:0;place-content:center;padding:24px;text-align:center;font-weight:700;font-size:clamp(28px,6vw,48px);line-height:1.1}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script type="importmap">
+{"imports":{
+"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+"three/examples/jsm/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+"postprocessing":"https://cdn.jsdelivr.net/npm/postprocessing@6.37.8/build/index.js",
+"n8ao":"https://cdn.jsdelivr.net/npm/n8ao@1.10.1/dist/N8AO.js"
+}}
+</script>
+</head>
+<body>
+<div id="load"><span>Wrapping your gift</span><i><b id="bar"></b></i></div>
+<div id="plain"></div>
+<button id="act" type="button">Open the gift</button>
+<button id="snd" type="button" aria-pressed="true" aria-label="Sound">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z"/><path class="wave" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/><path class="mute" d="M16 9.500l5 5M21 9.500l-5 5"/></svg>
+</button>
+<p id="live" class="sr" aria-live="polite"></p>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script type="module" src="./main.js"></script>
+<script>
+// If WebGL or the 3D libraries are missing, the message still gets delivered.
+window.plainGift = () => {
+  if (document.body.classList.contains('ready')) return;
+  const act = document.getElementById('act'), p = document.getElementById('plain');
+  document.getElementById('load').style.display = 'none';
+  p.style.display = 'grid'; p.textContent = 'For you';
+  act.classList.add('on');
+  act.onclick = () => { p.textContent = "You're allowed to watch 1 episode on 31st"; act.classList.remove('on'); };
+};
+window.giftTimer = setTimeout(window.plainGift, 45000);
+</script>
+</body>
+</html>
