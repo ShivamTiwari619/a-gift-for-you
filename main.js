@@ -6,7 +6,7 @@ import { DIM, rng, buildParts, shredGeometry } from './gift.js';
 import { AO } from './bake.js';
 import { sound } from './sound.js';
 
-const MESSAGE = { lead: ["You're allowed", 'to watch', '1 episode on'], day: '31', suffix: 'st', spoken: "You're allowed to watch 1 episode on 31st" };
+const MESSAGE = { lead: ["You're allowed", 'to watch', '1 episode', 'on the'], day: '31', suffix: 'st', spoken: "You're allowed to watch 1 episode on the 31st" };
 
 const $ = id => document.getElementById(id);
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
