@@ -50,7 +50,21 @@ body.ready #load{opacity:0}
 </button>
 <p id="live" class="sr" aria-live="polite"></p>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
-<script type="module" src="./main.js"></script>
+<script type="module">
+// GitHub Pages lets browsers reuse files for 10 minutes. Check for newer ones on every visit, before starting:
+// unchanged files answer "304 not modified" and are not downloaded again.
+const fresh = async url => { const r = await fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout(5000) }); await r.arrayBuffer(); return r; };
+try {
+  const files = Promise.all(['main.js', 'gift.js', 'bake.js', 'lens.js', 'sound.js', 'paper-normal.jpg', 'ribbon-normal.jpg'].map(f => fresh('./' + f)));
+  files.catch(() => {});
+  const latest = Date.parse((await fresh(location.pathname)).headers.get('last-modified')), mine = Date.parse(document.lastModified);
+  if (latest - mine > 1500 && sessionStorage.getItem('gift-page') !== String(latest)) { // this page itself is out of date: reload once
+    sessionStorage.setItem('gift-page', latest); location.reload(); await new Promise(() => {});
+  }
+  await files;
+} catch { /* offline or blocked: start with what is here */ }
+import('./main.js').catch(() => window.plainGift());
+</script>
 <script>
 // If WebGL or the 3D libraries are missing, the message still gets delivered.
 window.plainGift = () => {
