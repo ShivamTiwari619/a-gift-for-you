@@ -7,6 +7,8 @@ import { AO } from './bake.js';
 import { sound } from './sound.js';
 
 const MESSAGE = { lead: ["You're allowed", 'to watch', '1 episode', 'on the'], day: '31', suffix: 'st', spoken: "You're allowed to watch 1 episode on the 31st" };
+// Hidden under the box: drag the closed gift upwards to find it.
+const SECRET = { lead: ["If you've found this,", 'congrats!'], prize: ['You can watch', '1 more episode'], spoken: "If you've found this, congrats! You can watch 1 more episode" };
 
 const $ = id => document.getElementById(id);
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -127,7 +129,7 @@ async function start() {
   const floorN = paperN.clone(); floorN.repeat.set(0.3, 0.5); floorN.needsUpdate = true;
   step(0.55);
 
-  const U = { time: { value: 0 }, swing: { value: V3(0, 0, 0) }, puff: { value: 0 }, yaw: { value: 0 }, bounce: { value: new THREE.Color(0.66, 0.045, 0.065) }, inner: { value: 0 } };
+  const U = { time: { value: 0 }, swing: { value: V3(0, 0, 0) }, puff: { value: 0 }, yaw: { value: 0 }, off: { value: 0 }, bounce: { value: new THREE.Color(0.66, 0.045, 0.065) }, inner: { value: 0 } };
 
   // ao: baked shading tinted by `tint`; bounce: red light thrown up from the floor; swing: ribbon loops lag behind the lid
   function dress(mat, { ao, tint = [0, 0, 0], bounce, swing }) {
@@ -194,7 +196,7 @@ async function start() {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aBend; uniform vec3 uSwing; uniform float uTime, uPuff;').replace('#include <begin_vertex>', '#include <begin_vertex>\n' + SWING);
   };
   lid.add(mesh(parts.lidOuter, M.lid), mesh(parts.lidInner, M.lidLining), mesh(parts.lidRibbon, satinLid), bow);
-  box.add(mesh(parts.baseOuter, M.base), mesh(parts.baseInner, M.lining), mesh(parts.baseRibbon, satinBase));
+  box.add(mesh(parts.baseOuter, M.base), mesh(parts.baseInner, M.lining), mesh(parts.baseRibbon, satinBase), mesh(new THREE.PlaneGeometry(1.97, 1.97).rotateX(Math.PI / 2).translate(0, 0.003, 0), M.base));
   scene.add(box, lid);
 
   // crinkle-cut shred the card is resting on
@@ -220,12 +222,40 @@ async function start() {
   /* ---------- the card ---------- */
 
   await Promise.all(['500 100px Poppins', '700 100px Poppins'].map(f => document.fonts.load(f, "You're 31st For").catch(() => {})));
+  const FF = 'Poppins, "Avenir Next", Avenir, sans-serif';
+  // prints a card face: draws are [paint(ctx, colour), foil?]
+  const print = (W, H, draws) => {
+    const layer = (fill) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.fillStyle = fill; x.fillRect(0, 0, W, H); return [c, x]; };
+    const grain = x => { // cotton fibre for the bump map
+      const s = 512, n = document.createElement('canvas'); n.width = n.height = s; const nx = n.getContext('2d'), d = nx.createImageData(s, s);
+      for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = 255; d.data[i + 3] = Math.random() * 60; }
+      nx.putImageData(d, 0, 0); x.filter = 'blur(1.4px)'; x.fillStyle = x.createPattern(n, 'repeat'); x.fillRect(0, 0, W, H); x.filter = 'none';
+    };
+    const [c, cx] = layer('#f8f3ee'), [r, rx] = layer('rgb(0,214,0)'), [b, bx] = layer('#c4c4c4');
+    grain(bx);
+    draws.forEach(([fn, foil]) => {
+      fn(cx, foil ? '#cf1029' : '#6e0410');
+      fn(rx, foil ? 'rgb(0,74,235)' : 'rgb(0,232,0)');
+      bx.filter = 'blur(5px)'; fn(bx, foil ? '#7c7c7c' : '#a0a0a0'); bx.filter = 'none';
+    });
+    const t = (cv, srgb) => { const k = new THREE.CanvasTexture(cv); if (srgb) k.colorSpace = THREE.SRGBColorSpace; k.anisotropy = 16; return k; };
+    const orm = t(r);
+    const m = new THREE.MeshStandardMaterial({ map: t(c, true), roughnessMap: orm, metalnessMap: orm, metalness: 1, roughness: 1, bumpMap: t(b), bumpScale: 1.5, envMapIntensity: 1.5 });
+    m.onBeforeCompile = s => { // foil catches streaks of light as the card turns; paper rolls off the glare near the lamp
+      s.fragmentShader = s.fragmentShader.replace('#include <aomap_fragment>', `
+        { vec3 rd = inverseTransformDirection( reflect( - normalize( vViewPosition ), normal ), viewMatrix );
+          float p = rd.x * 2.6 + rd.y * 1.1 + ( vMapUv.x * 0.5 + vMapUv.y * 0.34 );
+          float streak = pow( 0.5 + 0.5 * sin( p * 7.5 + 0.6 ), 5.0 ) + 0.5 * pow( 0.5 + 0.5 * sin( p * 17.0 + 2.0 ), 9.0 );
+          reflectedLight.indirectSpecular += metalnessFactor * ( diffuseColor.rgb * 0.5 + vec3( 1.0, 0.13, 0.12 ) * streak * 0.42 ); }
+        { vec3 d = reflectedLight.directDiffuse; float p = max( d.r, max( d.g, d.b ) ); reflectedLight.directDiffuse = d * ( p > 1.15 ? ( 1.15 + ( p - 1.15 ) / ( 1.0 + ( p - 1.15 ) * 4.0 ) ) / p : 1.0 ); }`);
+    };
+    return m;
+  };
   const CW = 1.3, CH = 1.62;
   const card = new THREE.Group(); scene.add(card);
   const cardSheets = [];
   {
-    const W = 1560, H = Math.round(W * CH / CW), FF = 'Poppins, "Avenir Next", Avenir, sans-serif';
-    const layer = (fill) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.fillStyle = fill; x.fillRect(0, 0, W, H); return [c, x]; };
+    const W = 1560, H = Math.round(W * CH / CW);
     const pad = W * 0.095;
     const lead = (x, fill) => {
       x.fillStyle = fill; x.font = `500 ${W * 0.12}px ${FF}`; x.letterSpacing = `${-W * 0.0052}px`; x.textBaseline = 'alphabetic'; x.textAlign = 'left';
@@ -244,32 +274,7 @@ async function start() {
       x.lineJoin = 'round'; x.lineWidth = s * 0.34; x.strokeStyle = fill;
       x.beginPath(); x.moveTo(cx - s * 0.62, cy - s * 0.8); x.lineTo(cx + s * 0.78, cy); x.lineTo(cx - s * 0.62, cy + s * 0.8); x.closePath(); x.fill(); x.stroke();
     };
-    const grain = x => { // cotton fibre for the bump map
-      const s = 512, n = document.createElement('canvas'); n.width = n.height = s; const nx = n.getContext('2d'), d = nx.createImageData(s, s);
-      for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = 255; d.data[i + 3] = Math.random() * 60; }
-      nx.putImageData(d, 0, 0); x.filter = 'blur(1.4px)'; x.fillStyle = x.createPattern(n, 'repeat'); x.fillRect(0, 0, W, H); x.filter = 'none';
-    };
-    const make = (draws) => {
-      const [c, cx] = layer('#f8f3ee'), [r, rx] = layer('rgb(0,214,0)'), [b, bx] = layer('#c4c4c4');
-      grain(bx);
-      draws.forEach(([fn, foil]) => {
-        fn(cx, foil ? '#cf1029' : '#6e0410');
-        fn(rx, foil ? 'rgb(0,74,235)' : 'rgb(0,232,0)');
-        bx.filter = 'blur(5px)'; fn(bx, foil ? '#7c7c7c' : '#a0a0a0'); bx.filter = 'none';
-      });
-      const t = (cv, srgb) => { const k = new THREE.CanvasTexture(cv); if (srgb) k.colorSpace = THREE.SRGBColorSpace; k.anisotropy = 16; return k; };
-      const orm = t(r);
-      return new THREE.MeshStandardMaterial({ map: t(c, true), roughnessMap: orm, metalnessMap: orm, metalness: 1, roughness: 1, bumpMap: t(b), bumpScale: 1.5, envMapIntensity: 1.5 });
-    };
-    const front = make([[lead, false], [day, true]]), back = make([[play, true]]);
-    for (const m of [front, back]) m.onBeforeCompile = s => { // foil catches streaks of light as the card turns; paper rolls off the glare near the lamp
-      s.fragmentShader = s.fragmentShader.replace('#include <aomap_fragment>', `
-        { vec3 rd = inverseTransformDirection( reflect( - normalize( vViewPosition ), normal ), viewMatrix );
-          float p = rd.x * 2.6 + rd.y * 1.1 + ( vMapUv.x * 0.5 + vMapUv.y * 0.34 );
-          float streak = pow( 0.5 + 0.5 * sin( p * 7.5 + 0.6 ), 5.0 ) + 0.5 * pow( 0.5 + 0.5 * sin( p * 17.0 + 2.0 ), 9.0 );
-          reflectedLight.indirectSpecular += metalnessFactor * ( diffuseColor.rgb * 0.5 + vec3( 1.0, 0.13, 0.12 ) * streak * 0.42 ); }
-        { vec3 d = reflectedLight.directDiffuse; float p = max( d.r, max( d.g, d.b ) ); reflectedLight.directDiffuse = d * ( p > 1.15 ? ( 1.15 + ( p - 1.15 ) / ( 1.0 + ( p - 1.15 ) * 4.0 ) ) / p : 1.0 ); }`);
-    };
+    const front = print(W, H, [[lead, false], [day, true]]), back = print(W, H, [[play, true]]);
     const seg = 26, T = 0.011;
     const sheet = (m, flip) => {
       const g = new THREE.PlaneGeometry(CW, CH, seg, seg); if (flip) g.rotateY(Math.PI);
@@ -289,6 +294,26 @@ async function start() {
     eg.userData.flat = eg.attributes.position.array.slice(); eg.userData.z = null;
     card.add(mesh(eg, new THREE.MeshStandardMaterial({ color: 0xb80f22, roughness: 0.5, side: THREE.DoubleSide }), false)); cardSheets.push(eg);
   }
+  const NW = 1.5, NH = 1.12;
+  const note = (() => {
+    const W = 1560, H = Math.round(W * NH / NW), pad = W * 0.085;
+    const lead = (x, fill) => {
+      x.fillStyle = fill; x.font = `500 ${W * 0.09}px ${FF}`; x.letterSpacing = `${-W * 0.0038}px`; x.textAlign = 'left';
+      SECRET.lead.forEach((l, i) => x.fillText(l, pad - W * 0.003, pad + W * (0.07 + i * 0.105)));
+    };
+    const prize = (x, fill) => {
+      const set = z => { x.font = `700 ${z}px ${FF}`; x.letterSpacing = `${-z * 0.045}px`; };
+      set(100); const z = Math.min(W * 0.14, 100 * (W - pad * 1.9) / Math.max(...SECRET.prize.map(l => x.measureText(l).width)));
+      set(z); x.fillStyle = fill; x.textAlign = 'left';
+      SECRET.prize.forEach((l, i) => x.fillText(l, pad - z * 0.05, H - pad - z * 0.16 - (SECRET.prize.length - 1 - i) * z * 1.06));
+    };
+    const g = new THREE.PlaneGeometry(NW, NH, 24, 18), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setZ(i, 0.05 * Math.max(0, p.getX(i) / (NW / 2) + p.getY(i) / (NH / 2) - 1.05) ** 2); // one corner has lifted
+    g.rotateX(-Math.PI / 2); g.computeVertexNormals();
+    const face = print(W, H, [[lead, false], [prize, true]]); face.color.setScalar(0.74); face.envMapIntensity = 0.45; // lies square under the key light
+    const o = mesh(g, face);
+    o.position.set(0, 0.012, 0.02); o.rotation.y = 0.07; scene.add(o); return o;
+  })();
   let bent = null;
   function bendCard(k) {
     if (bent !== null && Math.abs(k - bent) < 0.0004) return; bent = k;
@@ -315,9 +340,9 @@ async function start() {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals();
     const m = new THREE.MeshStandardMaterial({ color: 0x9b0b19, roughness: 0.86, normalMap: floorN, normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: 0.55 });
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, { uYaw: U.yaw });
+      Object.assign(s.uniforms, { uYaw: U.yaw, uOff: U.off });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = position;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform float uYaw;')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform float uYaw, uOff;')
         .replace('#include <map_fragment>', `
           vec2 pc = vWp.xz - vec2( -0.4, 0.6 );
           float pool = exp( - dot( pc, pc ) * 0.012 ) * exp( - pow( max( vWp.y - 2.2, 0.0 ) * 0.17, 2.0 ) );
@@ -327,7 +352,7 @@ async function start() {
             float c = cos( uYaw ), s = sin( uYaw );
             vec2 q = vec2( c * vWp.x - s * vWp.z, s * vWp.x + c * vWp.z );
             vec2 e = max( abs( q ) - 1.0, 0.0 ); float d = length( e ) + max( vWp.y, 0.0 );
-            float o = 1.0 - 0.62 * exp( - d * 1.9 ) - 0.3 * exp( - d * 16.0 );
+            float o = 1.0 - ( 0.62 * exp( - d * 1.9 ) + 0.3 * exp( - d * 16.0 ) ) * exp( - uOff * 5.0 );
             vec3 oc = pow( vec3( max( o, 0.0 ) ), vec3( 0.7, 1.0, 1.0 ) );
             reflectedLight.indirectDiffuse *= oc; reflectedLight.indirectSpecular *= oc;
             reflectedLight.directDiffuse *= mix( vec3( 1.0 ), oc, 0.25 );
@@ -396,7 +421,7 @@ async function start() {
   }
   const bitM = new THREE.Matrix4(), bitQ = new THREE.Quaternion();
   let bitsLive = false;
-  function burst() {
+  function burst(ring = false) { // ring: pops up around the hidden note and stays off its text
     if (calm) return;
     bitsLive = true;
     bits.forEach(b => {
@@ -405,21 +430,28 @@ async function start() {
       b.v = V3(Math.cos(a) * out * 3.4, up, Math.sin(a) * out * 3.4);
       b.ax = V3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); b.w = 3 + Math.random() * 8; b.an = Math.random() * 6; b.ph = Math.random() * 6; b.s = 0.7 + Math.random() * 0.6; b.rest = false; b.d = 1.5 + Math.random() * 0.9;
     });
+    if (ring) bits.forEach(b => {
+      const a = Math.random() * Math.PI * 2, d = 0.95 + Math.random() * 0.75;
+      b.p.set(Math.cos(a) * d, 0.05, Math.sin(a) * d); b.v.set(Math.cos(a) * Math.random() * 1.6, 3 + Math.random() * 5, Math.sin(a) * Math.random() * 1.6);
+    });
+    bits.forEach(b => { b.ring = ring; b.wait = ring ? Math.random() ** 1.5 * 0.6 : 0; });
     confetti.forEach(c => c.visible = true);
   }
   function stepBits(dt, t) {
     if (!bitsLive) return;
     const keep = 1 - S.sweep;
     for (const b of bits) {
+      if (b.wait > 0) { b.wait -= dt; b.im.setMatrixAt(b.i, bitM.makeScale(0, 0, 0)); continue; }
       if (!b.rest) {
         const f = Math.exp(-b.d * dt);
         b.v.multiplyScalar(f); b.v.y -= 2.5 * dt;
         b.p.addScaledVector(b.v, dt);
         b.p.x += Math.sin(t * 2.1 + b.ph) * 0.22 * dt; b.p.z += Math.cos(t * 1.7 + b.ph) * 0.22 * dt;
         b.an += b.w * dt * clamp(b.v.length() * 0.6 + 0.25, 0, 1.6);
+        if (b.ring) { const d = Math.hypot(b.p.x, b.p.z) || 1; if (d < 1.2) { const k = b.p.y < 0.4 ? (1.2 - d) * 9 * dt : 0; b.v.x += b.p.x / d * 4 * dt; b.v.z += b.p.z / d * 4 * dt; b.p.x += b.p.x / d * k; b.p.z += b.p.z / d * k; } }
         if (b.p.z < WALL + 0.3) { b.p.z = WALL + 0.3; b.v.z *= -0.3; }
         const curl = b.im === confetti[1], ground = curl ? 0.075 : 0.012;
-        const inBox = Math.abs(b.p.x * Math.cos(yaw) - b.p.z * Math.sin(yaw)) < 1.02 && Math.abs(b.p.x * Math.sin(yaw) + b.p.z * Math.cos(yaw)) < 1.02;
+        const inBox = !b.ring && Math.abs(b.p.x * Math.cos(yaw) - b.p.z * Math.sin(yaw)) < 1.02 && Math.abs(b.p.x * Math.sin(yaw) + b.p.z * Math.cos(yaw)) < 1.02;
         if (b.v.y < 0 && b.p.y < (inBox ? 0.92 : ground)) {
           b.p.y = inBox ? 0.92 : ground; b.rest = true;
           bitQ.setFromAxisAngle(b.ax, b.an); b.q0 = bitQ.clone(); b.q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(curl ? 0 : -Math.PI / 2 + (Math.random() - 0.5) * 0.12, curl ? b.ph : 0, curl ? 0 : b.ph, 'XYZ')); b.k = 0;
@@ -455,7 +487,7 @@ async function start() {
 
   const S = { press: 0, gap: 0, shake: 0, lift: 0, cam: 0, glow: 0, card: 0, flip: 0, bend: 0, sweep: 0, ui: 0 };
   const REST = -0.62, TOP = DIM.height + DIM.wall + 0.014;
-  const camA = { p: V3(), t: V3() }, camB = { p: V3(), t: V3() };
+  const camA = { p: V3(), t: V3() }, camB = { p: V3(), t: V3() }, camC = { p: V3(), t: V3() };
   const qFlat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0.16, 'YXZ'));
   const cardEnd = { p: V3(), q: new THREE.Quaternion(), s: 1 }, lidEnd = { p: V3(), q: new THREE.Quaternion() };
   const tmp = V3(), tmp2 = V3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), YUP = V3(0, 1, 0), ZUP = V3(0, 0, 1);
@@ -479,6 +511,9 @@ async function start() {
     const far = Math.max(5.9 / (2 * tan), 3.7 / (2 * tan * aspect)), el = 0.84, az = 0.1;
     camB.t.set(aspect < 0.8 ? 0.12 : 0.42, aspect < 0.8 ? 2.35 : 1.66, -0.35);
     camB.p.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(far).add(camB.t);
+    // box picked up: looking down at the floor where it stood
+    const viewC = Math.max(3.1, NW / 0.82 / aspect), elC = 0.92, push = viewC * (tall ? 0.13 : 0.2);
+    camC.t.set(0, Math.cos(elC) * push, -Math.sin(elC) * push); camC.p.set(0, Math.sin(elC), Math.cos(elC)).multiplyScalar(viewC / (2 * tan)).add(camC.t);
     // the card stops in front of the lens at a readable size
     const m = new THREE.Matrix4().lookAt(camB.p, camB.t, YUP), right = V3(), up = V3(), fwd = V3(); m.extractBasis(right, up, fwd); fwd.negate();
     const d = Math.max(CH / (2 * tan * 0.6), CW / (2 * tan * aspect * 0.74)); focusB = d;
@@ -497,7 +532,7 @@ async function start() {
   function tune(dt) {
     acc += dt; if (++frames < 50) return;
     const ms = acc / frames * 1000; acc = frames = 0;
-    if (tl.isActive() || document.hidden) return;
+    if (tl.isActive() || held.v > 0 && held.v < 0.98 || document.hidden) return;
     const next = ms > 24 ? Math.max(0.8, dpr - 0.25) : ms < 10.5 ? Math.min(maxDpr, dpr + 0.2) : dpr;
     if (Math.abs(next - dpr) > 0.04) { dpr = next; stale = true; }
   }
@@ -524,7 +559,7 @@ async function start() {
 
   let fired = false;
   function open() {
-    if (state !== 'closed') return;
+    if (state !== 'closed' || held.v > 0) return;
     state = 'opening'; fired = false; S.sweep = 0; setAct('Open the gift', false);
     yawTo = yaw + Math.atan2(Math.sin(REST * 0.35 - yaw), Math.cos(REST * 0.35 - yaw));
     sound.open();
@@ -541,29 +576,71 @@ async function start() {
     tl.timeScale(1.7).reverse();
   }
 
+  /* ---------- the secret: the whole gift can be picked up ---------- */
+
+  // v: how far off the floor, 0..1; to: where the hand wants it; look: camera follow; squash: landing spring
+  const held = { v: 0, to: 0, fall: 0, look: 0, squash: 0, squashV: 0 };
+  const ease = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  function found() {
+    if (state !== 'closed') return;
+    state = 'found'; held.to = 1; held.fall = 0; ptr.lifting = false; ptr.down = false; canvas.classList.remove('held', 'over');
+    gsap.killTweensOf(S, 'sweep'); S.sweep = 0; burst(true); sound.found();
+    setAct('Put the box back', true); $('live').textContent = SECRET.spoken;
+  }
+  function putBack() {
+    if (state !== 'found') return;
+    state = 'lowering'; held.to = 0; ptr.lifting = false; setAct('Put the box back', false); $('live').textContent = 'The box is back in place.';
+    gsap.to(S, { sweep: 1, duration: 0.9, ease: 'power2.in' }); sound.lift();
+  }
+  function stepHeld(dt) {
+    if (state === 'closed' && !ptr.lifting && held.to === 0 && held.v > 0) { held.fall += 9 * dt; held.v -= held.fall * dt; }   // let go too soon: it drops
+    else if (state === 'lowering') { held.v = damp(held.v, 0, 3.4, dt) - 0.22 * dt; held.fall = 0.5; }                           // set down with care
+    else held.v = damp(held.v, held.to, ptr.lifting ? 12 : 4, dt);
+    if (held.v < 0 || (held.to === 0 && !ptr.lifting && held.v > 0 && held.v < 1e-4)) {
+      held.v = 0; held.squashV = Math.min(held.fall, 2.4) * 0.5; if (held.fall > 0.25) sound.thud(Math.min(1, held.fall / 2)); held.fall = 0;
+      if (state === 'lowering') state = 'closed';
+      if (state === 'closed') setAct('Open the gift', true);
+    }
+    if (state === 'closed' && ptr.lifting && held.v > 0.72) found();
+    held.squashV += (-420 * held.squash - 16 * held.squashV) * dt; held.squash += held.squashV * dt;
+    held.look = damp(held.look, ease(0.12, 0.95, held.v), calm ? 30 : 4.5, dt);
+  }
+
   /* ---------- input ---------- */
 
-  const ptr = { x: 0, y: 0, sx: 0, sy: 0, down: false, moved: false, over: false, lx: 0 };
+  const ptr = { x: 0, y: 0, sx: 0, sy: 0, down: false, moved: false, over: false, lx: 0, grip: false, lifting: false, from: 0 };
   const ray = new THREE.Raycaster(), hitBox = new THREE.Box3(V3(-1.06, 0, -1.06), V3(1.06, 2.5, 1.06)), inv = new THREE.Matrix4(), hit = V3();
   const isOver = () => { ray.setFromCamera({ x: ptr.x, y: ptr.y }, camera); ray.ray.applyMatrix4(inv.copy(box.matrixWorld).invert()); return !!ray.ray.intersectBox(hitBox, hit); };
+  const letGo = () => {
+    if (!ptr.lifting) return; ptr.lifting = false;
+    if (state === 'closed') held.to = 0; else if (state === 'found') held.to < 0.6 ? putBack() : held.to = 1;
+  };
   addEventListener('pointermove', e => {
     ptr.x = e.clientX / innerWidth * 2 - 1; ptr.y = 1 - e.clientY / innerHeight * 2;
     if (ptr.down) {
       if (Math.hypot(e.clientX - ptr.sx, e.clientY - ptr.sy) > 7) ptr.moved = true;
-      if (ptr.moved && state === 'closed') { yawV = (e.clientX - ptr.lx) * 0.0075; yaw += yawV; yawTo = yaw; }
+      const rise = ptr.sy - e.clientY, side = Math.abs(e.clientX - ptr.sx);
+      if (ptr.grip && !ptr.lifting && ptr.moved && Math.abs(rise) > 12 && Math.abs(rise) > side && (state === 'closed' ? rise > 0 : state === 'found' && rise < 0)) {
+        ptr.lifting = true; ptr.sy = e.clientY; ptr.from = held.v; held.fall = 0;
+        if (state === 'closed') { setAct('Open the gift', false); sound.lift(); }
+      }
+      if (ptr.lifting) held.to = clamp(ptr.from + (ptr.sy - e.clientY) / (innerHeight * 0.36), 0, 1);
+      if (ptr.moved && state === 'closed') { yawV = (e.clientX - ptr.lx) * (ptr.lifting ? 0.002 : 0.0075); yaw += yawV; yawTo = yaw; }
       ptr.lx = e.clientX;
     } else if (e.pointerType !== 'touch') ptr.over = state === 'closed' && isOver();
     canvas.classList.toggle('over', ptr.over); canvas.classList.toggle('held', ptr.down && ptr.moved);
   });
-  canvas.addEventListener('pointerdown', e => { ptr.down = true; ptr.moved = false; ptr.sx = ptr.lx = e.clientX; ptr.sy = e.clientY; });
+  canvas.addEventListener('pointerdown', e => {
+    ptr.x = e.clientX / innerWidth * 2 - 1; ptr.y = 1 - e.clientY / innerHeight * 2; ptr.lifting = false; ptr.grip = state === 'found' || (state === 'closed' && isOver());
+    ptr.down = true; ptr.moved = false; ptr.sx = ptr.lx = e.clientX; ptr.sy = e.clientY; });
   addEventListener('pointerup', e => {
-    if (ptr.down && !ptr.moved && e.target === canvas) open();
-    ptr.down = false; canvas.classList.remove('held');
+    sound.wake(); if (ptr.down && !ptr.moved && e.target === canvas) open();
+    letGo(); ptr.down = false; canvas.classList.remove('held');
     if (e.pointerType === 'touch') { ptr.x *= 0.3; ptr.y *= 0.3; }
   });
-  addEventListener('pointercancel', () => { ptr.down = false; });
-  act.addEventListener('click', () => state === 'open' ? close() : open());
-  addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  addEventListener('pointercancel', () => { letGo(); ptr.down = false; });
+  act.addEventListener('click', () => state === 'open' ? close() : state === 'found' ? putBack() : open());
+  addEventListener('keydown', e => { if (e.key === 'Escape') { close(); putBack(); } if (e.key === 'ArrowUp' && held.v === 0) found(); if (e.key === 'ArrowDown') putBack(); });
   $('snd').addEventListener('click', () => $('snd').setAttribute('aria-pressed', sound.toggle()));
 
   /* ---------- frame ---------- */
@@ -571,12 +648,12 @@ async function start() {
   const par = { x: 0, y: 0 }, lidWas = V3(), lidVel = V3(), swing = V3(), swingV = V3(), camP = V3(), camT = V3();
   let hover = 0, first = true;
   const bez = (o, a, b, c, t) => o.set(0, 0, 0).addScaledVector(a, (1 - t) ** 2).addScaledVector(b, 2 * t * (1 - t)).addScaledVector(c, t * t);
-  const pStart = V3(), pMid = V3();
+  const pStart = V3(), pMid = V3(), heldP = V3(), heldQ = new THREE.Quaternion();
 
   function frame(time, dtMs, draw = true) {
     const dt = Math.min(dtMs / 1000, 0.05), t = time; U.time.value = calm ? 0 : t;
     if (!ptr.down) { if (state === 'closed') { yaw += yawV; yawV *= Math.exp(-dt * 3.2); if (Math.abs(yawV) > 1e-5) yawTo = yaw; } else yawV = 0; yaw = damp(yaw, yawTo, 3.2, dt); }
-    U.yaw.value = yaw;
+    U.yaw.value = yaw; stepHeld(dt); U.off.value = held.v;
     par.x = damp(par.x, calm ? 0 : ptr.x, 3, dt); par.y = damp(par.y, calm ? 0 : ptr.y, 3, dt);
     hover = damp(hover, ptr.over && state === 'closed' ? 1 : 0, 7, dt);
 
@@ -584,14 +661,17 @@ async function start() {
     const drift = calm ? 0 : 1;
     camP.lerpVectors(camA.p, camB.p, S.cam); camT.lerpVectors(camA.t, camB.t, S.cam);
     camP.y += Math.sin(S.cam * Math.PI) * 1.1;
+    camP.lerp(camC.p, held.look); camT.lerp(camC.t, held.look);
     const orbit = lerp(0.1, 0.05, S.cam);
     tmp.subVectors(camP, camT).applyAxisAngle(YUP, par.x * orbit + Math.sin(t * 0.23) * 0.012 * drift);
     camera.position.copy(camT).add(tmp); camera.position.y += -par.y * lerp(0.55, 0.25, S.cam) + Math.sin(t * 0.31) * 0.03 * drift;
     camera.lookAt(camT); camera.updateMatrixWorld();
 
     // box
-    const sq = S.press * 0.045;
-    box.rotation.y = yaw; box.scale.set(1 + sq * 0.35, 1 - sq, 1 + sq * 0.35);
+    const sq = S.press * 0.045 + held.squash, away = ease(0.3, 1, held.v), hang = held.v * drift;
+    heldP.set(Math.sin(t * 0.6) * 0.02 * hang, held.v * 1.36 + Math.sin(t * 0.9) * 0.035 * hang * away, -1.12 * away);
+    heldQ.setFromEuler(new THREE.Euler(-0.24 * away + Math.sin(t * 0.7) * 0.012 * hang, 0, -par.x * 0.05 * held.v + Math.sin(t * 0.53) * 0.014 * hang));
+    box.position.copy(heldP); box.quaternion.copy(heldQ).multiply(qa.setFromAxisAngle(YUP, yaw)); box.scale.set(1 + sq * 0.35, 1 - sq, 1 + sq * 0.35);
 
     // lid
     const jitter = S.shake * (1 - S.lift);
@@ -599,7 +679,8 @@ async function start() {
     pMid.set(0.15, TOP + 2.5, -0.35);
     bez(lid.position, pStart, pMid, lidEnd.p, S.lift);
     lid.position.x += Math.sin(t * 47) * 0.006 * jitter; lid.position.z += Math.sin(t * 39) * 0.005 * jitter;
-    qa.setFromAxisAngle(YUP, yaw); const tilt = clamp((S.lift - 0.05) / 0.95, 0, 1); lid.quaternion.slerpQuaternions(qa, lidEnd.q, tilt * tilt * (3 - 2 * tilt));
+    if (held.v > 0) lid.position.applyQuaternion(heldQ).add(heldP);
+    qa.copy(heldQ).multiply(qb.setFromAxisAngle(YUP, yaw)); const tilt = clamp((S.lift - 0.05) / 0.95, 0, 1); lid.quaternion.slerpQuaternions(qa, lidEnd.q, tilt * tilt * (3 - 2 * tilt));
     lid.quaternion.multiply(qb.setFromEuler(new THREE.Euler(Math.sin(t * 33) * 0.012 * jitter + S.gap * 0.035 * (1 - S.lift) + hover * 0.012, 0, Math.sin(t * 41) * 0.012 * jitter)));
     if (S.lift > 0) { const f = S.lift * drift; lid.position.y += Math.sin(t * 0.8) * 0.045 * f; lid.quaternion.multiply(qb.setFromEuler(new THREE.Euler(Math.sin(t * 0.6) * 0.035 * f, Math.sin(t * 0.43) * 0.05 * f, Math.cos(t * 0.52) * 0.03 * f))); }
 
@@ -621,7 +702,7 @@ async function start() {
     const pulse = 1 + Math.sin(t * 1.7) * 0.05 * drift;
     glow.intensity = S.glow * S.lift ** 0.3 * 19 * pulse; glow.position.y = lerp(1.1, 1.22, S.lift);
     U.inner.value = S.glow * S.lift ** 0.4 * pulse; shaft.visible = U.inner.value > 0.01;
-    shred.visible = S.gap > 0 || hover > 0.01;
+    shred.visible = S.gap > 0; note.visible = held.v > 0;
 
     // card
     const c = S.card;
@@ -639,8 +720,8 @@ async function start() {
     stepBits(dt, t);
 
     // focus follows the subject
-    const fd = lerp(focusA, camera.position.distanceTo(card.position), S.cam);
-    lens.set(fd, lerp(0.02, 0.017, S.cam), lerp(0.09, 0.03, S.cam));
+    const fd = lerp(lerp(focusA, camera.position.distanceTo(card.position), S.cam), camera.position.distanceTo(note.position), held.look);
+    lens.set(fd, lerp(0.02, 0.017, S.cam), lerp(lerp(0.09, 0.03, S.cam), 0.07, held.look));
     title.material.opacity = 1 - clamp((S.cam - 0.35) * 2.2, 0, 1); title.visible = title.material.opacity > 0;
 
     if (draw) composer.render(dt);
@@ -650,12 +731,12 @@ async function start() {
   addEventListener('resize', () => { stale = true; });
 
   // compile every material before the first visible frame
-  Object.assign(S, { gap: 1 }); confetti.forEach(c => c.visible = true); shaft.visible = true;
+  Object.assign(S, { gap: 1 }); held.v = held.to = 0.5; confetti.forEach(c => c.visible = true); shaft.visible = true;
   bits.forEach(b => b.im.setMatrixAt(b.i, bitM.makeTranslation(0, -5, 0)));
-  frame(0, 16); S.gap = 0; confetti.forEach(c => c.visible = false); first = true; frame(0, 16);
+  frame(0, 16); S.gap = 0; Object.assign(held, { v: 0, to: 0, look: 0 }); confetti.forEach(c => c.visible = false); first = true; frame(0, 16);
   step(1);
 
-  window.gift = { S, tl, open, close, frame, burst, renderer, tone, key, glow, scene, camera, lid, box, card, M, lens, ao, bloom, layout, get state() { return state; }, set yaw(v) { yaw = yawTo = v; } };
+  window.gift = { S, tl, open, close, frame, burst, renderer, tone, key, glow, scene, camera, lid, box, card, note, held, found, putBack, M, lens, ao, bloom, layout, get state() { return state; }, set yaw(v) { yaw = yawTo = v; } };
   clearTimeout(window.giftTimer);
   document.body.classList.add('ready'); setAct('Open the gift', true);
   if (!window.giftHold) gsap.ticker.add((time, delta) => { if (stale) { stale = false; layout(); } frame(time, delta); tune(delta / 1000); }); // resize and redraw in one tick, so it never flashes

@@ -52,6 +52,17 @@ function pad(at, freqs, gain, dur) {
 export const sound = {
   get on() { return on; },
   toggle() { on = !on; if (ctx) out.gain.linearRampToValueAtTime(on ? 0.9 : 0, ctx.currentTime + 0.15); return on; },
+  wake() { if (ctx && ctx.state === 'suspended') ctx.resume(); }, // touch screens only allow sound once the finger lifts
+  lift() { try { boot(); const t = ctx.currentTime + 0.01; noise(t, 0.7, { f0: 500, f1: 1500, q: 0.6, gain: 0.16, attack: 0.15, send: 0.4 }); } catch (e) { /* no audio, carry on */ } },
+  thud(k) { try { boot(); const t = ctx.currentTime + 0.005; noise(t, 0.22, { f0: 300, f1: 70, gain: 0.25 + 0.45 * k, attack: 0.003, type: 'lowpass', send: 0.2 }); } catch (e) { /* no audio, carry on */ } },
+  found() {
+    try {
+      boot(); const t = ctx.currentTime + 0.02;
+      [880, 1108.73, 1318.51, 1760, 2217.46].forEach((f, i) => bell(t + i * 0.085, f, 0.075 - i * 0.007, 3, (i % 2 ? 1 : -1) * 0.3));
+      noise(t + 0.05, 1.2, { f0: 5200, f1: 3000, q: 0.8, gain: 0.14, attack: 0.04, grain: 0.0035, send: 0.4 });
+      pad(t, [146.83, 220, 277.18, 329.63], 0.03, 4);
+    } catch (e) { /* no audio, carry on */ }
+  },
   // times match the opening timeline in main.js
   open() {
     try {
